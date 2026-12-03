@@ -1,5 +1,7 @@
-streamlit
-rapidocr-onnxruntime
-opencv-python-headless
-pandas
-openpyxl
+streamlit==1.68.0
+rapidocr-onnxruntime==1.4.4
+onnxruntime==1.22.0
+numpy==1.26.3
+pandas==2.1.4
+openpyxl==3.1.2
+pillow==10.2.0
