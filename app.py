@@ -129,10 +129,10 @@ def decode(data: bytes):
 # ----------------------------------------------------------------------------
 # UI
 # ----------------------------------------------------------------------------
-st.set_page_config(page_title="Trích xuất đơn hàng từ ảnh", layout="wide")
+st.set_page_config(page_title="Trích thông tin sản phẩm từ ảnh", layout="wide")
 st.title("Trích xuất Mã sản phẩm – Size – Số lượng")
 
-files = st.file_uploader("Tải ảnh lên (100–500 ảnh)", type=["jpg", "jpeg", "png", "webp"],
+files = st.file_uploader("Tải ảnh lên (100–200 ảnh)", type=["jpg", "jpeg", "png", "webp"],
                          accept_multiple_files=True)
 
 if files and st.button("Bắt đầu trích xuất", type="primary"):
