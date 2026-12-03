@@ -1,0 +1,5 @@
+streamlit
+rapidocr-onnxruntime
+opencv-python-headless
+pandas
+openpyxl
