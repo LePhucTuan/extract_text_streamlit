@@ -132,14 +132,6 @@ def decode(data: bytes):
 st.set_page_config(page_title="Trích xuất đơn hàng từ ảnh", layout="wide")
 st.title("Trích xuất Mã sản phẩm – Size – Số lượng")
 
-with st.sidebar:
-    st.header("Tuỳ chọn")
-    max_side = st.slider("Cạnh dài tối đa khi OCR (px)", 800, 2400, 1400, 100,
-                         help="Nhỏ hơn = nhanh hơn. Chữ S7 - 1 rất to nên 1400 là đủ.")
-    white_thr = st.slider("Ngưỡng nền trắng", 120, 250, 190, 5,
-                          help="Chỉ nhận dòng chữ có nền sáng hơn ngưỡng này.")
-    with_file = st.checkbox("Kèm cột tên file khi tải về", value=False)
-
 files = st.file_uploader("Tải ảnh lên (100–500 ảnh)", type=["jpg", "jpeg", "png", "webp"],
                          accept_multiple_files=True)
 
@@ -151,7 +143,7 @@ if files and st.button("Bắt đầu trích xuất", type="primary"):
             img = decode(f.getvalue())
             if img is None:
                 raise ValueError("Không đọc được file ảnh")
-            code, pairs = extract_from_image(img, max_side, white_thr)
+            code, pairs = extract_from_image(img)
         except Exception as e:  # không để 1 ảnh lỗi làm hỏng cả lô
             code, pairs = None, []
             problems.append((f.name, f"Lỗi: {e}"))
@@ -177,7 +169,7 @@ if "df" in st.session_state:
     st.subheader("Kết quả (có thể sửa trực tiếp trước khi tải về)")
     edited = st.data_editor(df, num_rows="dynamic", use_container_width=True, height=450)
 
-    out = edited if with_file else edited.drop(columns=["File"])
+    out = edited
     buf = io.BytesIO()
     out.to_excel(buf, index=False)
     d1, d2, _ = st.columns([1, 1, 4])
