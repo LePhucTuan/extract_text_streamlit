@@ -216,40 +216,40 @@ if "df" in st.session_state:
     d2.download_button("Tải CSV", out.to_csv(index=False).encode("utf-8-sig"), "ket_qua.csv", "text/csv")
 
     if st.session_state["problems"]:
-    problem_files = st.session_state.get("problem_previews", {})
-    with st.expander(
-        f"Ảnh cần kiểm tra lại ({len(problem_files)} ảnh)",
-        expanded=True
-    ):
-        if problem_files:
-            st.warning(
-                f"Có {len(problem_files)} ảnh cần kiểm tra. "
-                "Chọn ảnh để xem trực tiếp bên dưới."
-            )
-            selected_file = st.selectbox(
-                "Chọn ảnh cần kiểm tra",
-                options=list(problem_files.keys())
-            )
-            if selected_file:
-                detail = problem_files[selected_file]
-                st.markdown(f"**Tên file:** {selected_file}")
-                st.markdown("**Vấn đề phát hiện:**")
-                for issue in detail["issues"]:
-                    st.write(f"- {issue}")
-                st.image(
-                    detail["image"],
-                    caption=selected_file,
-                    use_container_width=True
+        problem_files = st.session_state.get("problem_previews", {})
+        with st.expander(
+            f"Ảnh cần kiểm tra lại ({len(problem_files)} ảnh)",
+            expanded=True
+        ):
+            if problem_files:
+                st.warning(
+                    f"Có {len(problem_files)} ảnh cần kiểm tra. "
+                    "Chọn ảnh để xem trực tiếp bên dưới."
                 )
-        else:
-            st.info("Không có ảnh hợp lệ để hiển thị Preview.")
-        st.divider()
-        st.markdown("**Danh sách lỗi OCR:**")
-        st.dataframe(
-            pd.DataFrame(
-                st.session_state["problems"],
-                columns=["File", "Vấn đề"]
-            ),
-            use_container_width=True,
-            hide_index=True
-        )
+                selected_file = st.selectbox(
+                    "Chọn ảnh cần kiểm tra",
+                    options=list(problem_files.keys())
+                )
+                if selected_file:
+                    detail = problem_files[selected_file]
+                    st.markdown(f"**Tên file:** {selected_file}")
+                    st.markdown("**Vấn đề phát hiện:**")
+                    for issue in detail["issues"]:
+                        st.write(f"- {issue}")
+                    st.image(
+                        detail["image"],
+                        caption=selected_file,
+                        use_container_width=True
+                    )
+            else:
+                st.info("Không có ảnh hợp lệ để hiển thị Preview.")
+            st.divider()
+            st.markdown("**Danh sách lỗi OCR:**")
+            st.dataframe(
+                pd.DataFrame(
+                    st.session_state["problems"],
+                    columns=["File", "Vấn đề"]
+                ),
+                use_container_width=True,
+                hide_index=True
+            )
