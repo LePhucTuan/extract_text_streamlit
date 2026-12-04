@@ -243,13 +243,4 @@ if "df" in st.session_state:
                     )
             else:
                 st.info("Không có ảnh hợp lệ để hiển thị Preview.")
-            st.divider()
-            st.markdown("**Danh sách lỗi OCR:**")
-            st.dataframe(
-                pd.DataFrame(
-                    st.session_state["problems"],
-                    columns=["File", "Vấn đề"]
-                ),
-                use_container_width=True,
-                hide_index=True
             )
