@@ -137,6 +137,7 @@ files = st.file_uploader("Tải ảnh lên (100–200 ảnh)", type=["jpg", "jpe
 
 if files and st.button("Bắt đầu trích xuất", type="primary"):
     rows, problems = [], []
+    problem_previews = {}
     bar = st.progress(0.0, text="Đang xử lý...")
     for i, f in enumerate(files, 1):
         try:
@@ -144,20 +145,57 @@ if files and st.button("Bắt đầu trích xuất", type="primary"):
             if img is None:
                 raise ValueError("Không đọc được file ảnh")
             code, pairs = extract_from_image(img)
-        except Exception as e:  # không để 1 ảnh lỗi làm hỏng cả lô
+            # Tổng hợp các vấn đề của ảnh
+            issues = []
+            if not code:
+                issues.append("Không tìm thấy Mã sản phẩm")
+            if not pairs:
+                issues.append("Không tìm thấy Size - Số lượng")
+            if issues:
+                for issue in issues:
+                    problems.append((f.name, issue))
+                # Tạo ảnh preview, giới hạn cạnh dài tối đa 1200px
+                h, w = img.shape[:2]
+                scale = min(1.0, 1200 / max(h, w))
+                preview = cv2.resize(
+                    img,
+                    None,
+                    fx=scale,
+                    fy=scale,
+                    interpolation=cv2.INTER_AREA
+                ) if scale < 1 else img
+                # Nén ảnh preview để tiết kiệm RAM
+                success, encoded = cv2.imencode(
+                    ".jpg",
+                    preview,
+                    [cv2.IMWRITE_JPEG_QUALITY, 80]
+                )
+                if success:
+                    problem_previews[f"{i}. {f.name}"] = {
+                        "image": encoded.tobytes(),
+                        "issues": issues
+                    }
+        except Exception as e:
             code, pairs = None, []
             problems.append((f.name, f"Lỗi: {e}"))
-        else:
-            if not code:
-                problems.append((f.name, "Không tìm thấy Mã sản phẩm"))
-            if not pairs:
-                problems.append((f.name, "Không tìm thấy Size - Số lượng"))
         for size, qty in pairs:
-            rows.append({"Mã sản phẩm": code or "", "Size": size, "Số lượng": qty, "File": f.name})
-        bar.progress(i / len(files), text=f"Đang xử lý {i}/{len(files)}: {f.name}")
+            rows.append({
+                "Mã sản phẩm": code or "",
+                "Size": size,
+                "Số lượng": qty,
+                "File": f.name
+            })
+        bar.progress(
+            i / len(files),
+            text=f"Đang xử lý {i}/{len(files)}: {f.name}"
+        )
     bar.empty()
-    st.session_state["df"] = pd.DataFrame(rows, columns=["Mã sản phẩm", "Size", "Số lượng", "File"])
+    st.session_state["df"] = pd.DataFrame(
+        rows,
+        columns=["Mã sản phẩm", "Size", "Số lượng", "File"]
+    )
     st.session_state["problems"] = problems
+    st.session_state["problem_previews"] = problem_previews
 
 if "df" in st.session_state:
     df = st.session_state["df"]
@@ -178,6 +216,40 @@ if "df" in st.session_state:
     d2.download_button("Tải CSV", out.to_csv(index=False).encode("utf-8-sig"), "ket_qua.csv", "text/csv")
 
     if st.session_state["problems"]:
-        with st.expander(f"Ảnh cần kiểm tra lại ({len(st.session_state['problems'])})"):
-            st.dataframe(pd.DataFrame(st.session_state["problems"], columns=["File", "Vấn đề"]),
-                         use_container_width=True)
+    problem_files = st.session_state.get("problem_previews", {})
+    with st.expander(
+        f"Ảnh cần kiểm tra lại ({len(problem_files)} ảnh)",
+        expanded=True
+    ):
+        if problem_files:
+            st.warning(
+                f"Có {len(problem_files)} ảnh cần kiểm tra. "
+                "Chọn ảnh để xem trực tiếp bên dưới."
+            )
+            selected_file = st.selectbox(
+                "Chọn ảnh cần kiểm tra",
+                options=list(problem_files.keys())
+            )
+            if selected_file:
+                detail = problem_files[selected_file]
+                st.markdown(f"**Tên file:** {selected_file}")
+                st.markdown("**Vấn đề phát hiện:**")
+                for issue in detail["issues"]:
+                    st.write(f"- {issue}")
+                st.image(
+                    detail["image"],
+                    caption=selected_file,
+                    use_container_width=True
+                )
+        else:
+            st.info("Không có ảnh hợp lệ để hiển thị Preview.")
+        st.divider()
+        st.markdown("**Danh sách lỗi OCR:**")
+        st.dataframe(
+            pd.DataFrame(
+                st.session_state["problems"],
+                columns=["File", "Vấn đề"]
+            ),
+            use_container_width=True,
+            hide_index=True
+        )
