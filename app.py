@@ -243,4 +243,3 @@ if "df" in st.session_state:
                     )
             else:
                 st.info("Không có ảnh hợp lệ để hiển thị Preview.")
-            )
