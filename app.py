@@ -81,10 +81,44 @@ def group_lines(items):
     return out
 
 
-def on_white_background(gray: np.ndarray, box, thr: int = 190) -> bool:
-    x1, y1, x2, y2 = (int(v) for v in box)
-    region = gray[max(y1, 0):y2, max(x1, 0):x2]
-    return region.size > 0 and float(np.median(region)) >= thr
+def on_white_or_orange_background(
+    image,
+    box,
+    white_thr=190,
+    orange_sat_thr=60,
+    orange_val_thr=60,
+    orange_ratio_thr=0.20
+):
+    """
+    Kiểm tra vùng OCR có nền trắng hoặc nền cam hay không.
+    image: ảnh gốc BGR
+    box: tọa độ polygon của vùng OCR
+    """
+    pts = np.array(box, dtype=np.int32)
+
+    x1 = max(0, np.min(pts[:, 0]))
+    y1 = max(0, np.min(pts[:, 1]))
+    x2 = min(image.shape[1], np.max(pts[:, 0]))
+    y2 = min(image.shape[0], np.max(pts[:, 1]))
+
+    if x2 <= x1 or y2 <= y1:
+        return False
+    crop = image[y1:y2, x1:x2]
+    # Trường hợp nền trắng
+    gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY)
+    if np.median(gray) >= white_thr:
+        return True
+    # Trường hợp nền cam
+    hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)
+    h, s, v = cv2.split(hsv)
+    orange_mask = (
+        (h >= 3) &
+        (h <= 35) &
+        (s >= orange_sat_thr) &
+        (v >= orange_val_thr)
+    )
+    orange_ratio = np.mean(orange_mask)
+    return orange_ratio >= orange_ratio_thr
 
 
 def find_code(text: str):
@@ -104,7 +138,7 @@ def extract_from_image(img: np.ndarray, max_side: int = 1400, white_thr: int = 1
     # --- Size - Số lượng: chỉ lấy dòng chữ nằm trên nền trắng -------------
     pairs = []
     for box, text in lines:
-        if not on_white_background(gray, box, white_thr):
+        if not on_white_or_orange_background(img, box):
             continue
         for size, qty in SIZE_QTY_RE.findall(text):
             pairs.append((normalize_size(size), int(qty)))
