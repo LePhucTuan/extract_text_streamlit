@@ -32,7 +32,8 @@ CODE_RE = re.compile(r"\bM\s?S\s*[:;.,]?\s*([A-Z]{1,5}\s?\d{1,6})\b", re.I)
 
 # Size: S5, S6... (số)  |  X, L, 3L, XL, XXL, 3XL, M, S... (chữ)
 _NUM_SIZE = r"S\s*\d{1,2}"
-_LETTER_SIZE = r"\d{0,2}\s?X{1,4}\s?[SML]?|\d{0,2}\s?[SML]"
+# Sau chữ X, OCR hay đọc nhầm "L" thành "I", "1", "|" (vd. "XL-1" -> "XI-1") nên cho phép các ký tự này
+_LETTER_SIZE = r"\d{0,2}\s?X{1,4}\s?[SMLI1|]?|\d{0,2}\s?[SML]"
 # Size + dấu "-" + số lượng
 SIZE_QTY_RE = re.compile(
     rf"(?<![A-Za-z0-9])({_NUM_SIZE}|{_LETTER_SIZE})\s*[-–—−_~=]\s*(\d{{1,3}})(?!\d)",
@@ -44,7 +45,11 @@ def normalize_size(raw: str) -> str:
     """S7 -> '7' ; xxl / 3 l -> 'XXL' / '3L'."""
     s = re.sub(r"\s+", "", raw).upper()
     m = re.fullmatch(r"S(\d{1,2})", s)
-    return m.group(1) if m else s
+    if m:
+        return m.group(1)
+    # "XI" / "X1" / "X|" / "3XI" -> OCR đọc nhầm L => sửa lại thành "XL" / "3XL"
+    m = re.fullmatch(r"(\d{0,2}X{1,4})[I1|]", s)
+    return m.group(1) + "L" if m else s
 
 
 # ----------------------------------------------------------------------------
