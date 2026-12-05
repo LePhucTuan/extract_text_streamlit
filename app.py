@@ -13,6 +13,18 @@ import streamlit as st
 from rapidocr_onnxruntime import RapidOCR
 
 # ----------------------------------------------------------------------------
+# Vùng ưu tiên (tỉ lệ theo chiều rộng / chiều cao ảnh, từ 0.0 đến 1.0)
+# ----------------------------------------------------------------------------
+# Mã sản phẩm: ưu tiên góc DƯỚI-TRÁI hoặc DƯỚI-PHẢI
+CODE_Y_MIN = 0.75          # chỉ lấy chữ nằm ở 25% phía dưới ảnh
+CODE_LEFT_X_MAX = 0.45     # góc trái: x từ 0% -> 45%
+CODE_RIGHT_X_MIN = 0.55    # góc phải: x từ 55% -> 100%
+
+# Size - Số lượng: ưu tiên vùng GIỮA ảnh (không quan tâm màu nền)
+CENTER_X = (0.10, 0.90)
+CENTER_Y = (0.15, 0.75)
+
+# ----------------------------------------------------------------------------
 # Regex
 # ----------------------------------------------------------------------------
 # Mã sản phẩm: "Ms: BB139" -> BB139
@@ -81,78 +93,84 @@ def group_lines(items):
     return out
 
 
-def on_white_or_orange_background(
-    image,
-    box,
-    white_thr=190,
-    orange_sat_thr=60,
-    orange_val_thr=60,
-    orange_ratio_thr=0.20
-):
-    """
-    Kiểm tra vùng OCR có nền trắng hoặc nền cam hay không.
-    image: ảnh gốc BGR
-    box: tọa độ polygon của vùng OCR
-    """
-    pts = np.array(box, dtype=np.int32)
-
-    x1 = max(0, np.min(pts[:, 0]))
-    y1 = max(0, np.min(pts[:, 1]))
-    x2 = min(image.shape[1], np.max(pts[:, 0]))
-    y2 = min(image.shape[0], np.max(pts[:, 1]))
-
-    if x2 <= x1 or y2 <= y1:
-        return False
-    crop = image[y1:y2, x1:x2]
-    # Trường hợp nền trắng
-    gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY)
-    if np.median(gray) >= white_thr:
-        return True
-    # Trường hợp nền cam
-    hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)
-    h, s, v = cv2.split(hsv)
-    orange_mask = (
-        (h >= 3) &
-        (h <= 35) &
-        (s >= orange_sat_thr) &
-        (v >= orange_val_thr)
-    )
-    orange_ratio = np.mean(orange_mask)
-    return orange_ratio >= orange_ratio_thr
+def in_zone(item, w, h, x_rng=(0.0, 1.0), y_rng=(0.0, 1.0)) -> bool:
+    """Tâm của mảnh chữ có nằm trong vùng (tỉ lệ theo ảnh) hay không."""
+    cx = (item[0] + item[2]) / 2 / w
+    cy = (item[1] + item[3]) / 2 / h
+    return x_rng[0] <= cx <= x_rng[1] and y_rng[0] <= cy <= y_rng[1]
 
 
+# ----------------------------------------------------------------------------
+# Mã sản phẩm: ưu tiên góc dưới trái / dưới phải
+# ----------------------------------------------------------------------------
 def find_code(text: str):
     m = CODE_RE.search(text)
     return re.sub(r"\s+", "", m.group(1)).upper() if m else None
 
 
-def extract_from_image(img: np.ndarray, max_side: int = 1400, white_thr: int = 190):
+def code_from_corners(items, w, h):
+    """Tìm mã trong 2 góc dưới (trái, phải) của ảnh; nếu có nhiều ứng viên lấy dòng thấp nhất."""
+    cands = []
+    for x_rng in ((0.0, CODE_LEFT_X_MAX), (CODE_RIGHT_X_MIN, 1.0)):
+        zone = [it for it in items if in_zone(it, w, h, x_rng, (CODE_Y_MIN, 1.0))]
+        for box, text in group_lines(zone):
+            code = find_code(text)
+            if code:
+                cands.append((box[3], code))
+    return max(cands)[1] if cands else None
+
+
+def code_from_bottom_crops(img: np.ndarray):
+    """Chữ nhỏ -> OCR lại từng góc dưới ở độ phân giải gốc, phóng to 1.5x."""
+    h, w = img.shape[:2]
+    y0 = int(h * CODE_Y_MIN)
+    for x0, x1 in ((0, int(w * 0.5)), (int(w * 0.5), w)):
+        crop = img[y0:h, x0:x1]
+        if crop.size == 0:
+            continue
+        crop = cv2.resize(crop, None, fx=1.5, fy=1.5, interpolation=cv2.INTER_CUBIC)
+        code = find_code(" ".join(t for _, t in group_lines(run_ocr(crop))))
+        if code:
+            return code
+    return None
+
+
+# ----------------------------------------------------------------------------
+# Size - Số lượng: ưu tiên giữa ảnh
+# ----------------------------------------------------------------------------
+def find_pairs(lines):
+    pairs = []
+    for _, text in lines:
+        for size, qty in SIZE_QTY_RE.findall(text):
+            pairs.append((normalize_size(size), int(qty)))
+    return pairs
+
+
+def extract_from_image(img: np.ndarray, max_side: int = 1400):
     """Trả về (mã sản phẩm, [(size, số lượng), ...])."""
     h, w = img.shape[:2]
     scale = min(1.0, max_side / max(h, w))
     small = cv2.resize(img, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA) if scale < 1 else img
-    gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
+    sh, sw = small.shape[:2]
 
-    lines = group_lines(run_ocr(small))
+    items = run_ocr(small)
+    all_lines = group_lines(items)
 
-    # --- Size - Số lượng: chỉ lấy dòng chữ nằm trên nền trắng -------------
-    pairs = []
-    for box, text in lines:
-        if not on_white_or_orange_background(img, box):
-            continue
-        for size, qty in SIZE_QTY_RE.findall(text):
-            pairs.append((normalize_size(size), int(qty)))
+    # --- Size - Số lượng: ưu tiên vùng giữa ảnh, không xét màu nền ---------
+    center_items = [it for it in items if in_zone(it, sw, sh, CENTER_X, CENTER_Y)]
+    pairs = find_pairs(group_lines(center_items))
+    if not pairs:  # không thấy ở giữa -> quét toàn ảnh
+        pairs = find_pairs(all_lines)
 
-    # --- Mã sản phẩm ------------------------------------------------------
-    code = None
-    for _, text in lines:
-        code = find_code(text)
-        if code:
-            break
-    if not code:  # chữ nhỏ -> OCR lại vùng đáy ảnh ở độ phân giải gốc, phóng to
-        crop = img[int(h * 0.80):h, :]
-        crop = cv2.resize(crop, None, fx=1.5, fy=1.5, interpolation=cv2.INTER_CUBIC)
-        code = find_code(" ".join(t for _, t in group_lines(run_ocr(crop))))
+    # --- Mã sản phẩm: ưu tiên góc dưới trái / phải --------------------------
+    code = code_from_corners(items, sw, sh)
+    if not code:  # OCR lại 2 góc dưới ở độ phân giải gốc
+        code = code_from_bottom_crops(img)
+    if not code:  # cuối cùng mới quét toàn ảnh
+        for _, text in all_lines:
+            code = find_code(text)
+            if code:
+                break
     return code, pairs
 
 
