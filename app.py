@@ -189,10 +189,30 @@ def decode(data: bytes):
 st.set_page_config(page_title="Trích thông tin sản phẩm từ ảnh", layout="wide")
 st.title("Trích xuất Mã sản phẩm – Size – Số lượng")
 
-files = st.file_uploader("Tải ảnh lên (100–200 ảnh)", type=["jpg", "jpeg", "png", "webp"],
-                         accept_multiple_files=True)
+def reset_all():
+    """Xóa toàn bộ ảnh đã tải + kết quả để bắt đầu lần trích xuất mới."""
+    for k in ("df", "problems", "problem_previews"):
+        st.session_state.pop(k, None)
+    # Đổi key của file_uploader => ô tải ảnh được làm trống hoàn toàn
+    st.session_state["uploader_key"] = st.session_state.get("uploader_key", 0) + 1
 
-if files and st.button("Bắt đầu trích xuất", type="primary"):
+
+files = st.file_uploader(
+    "Tải ảnh lên (100–200 ảnh)",
+    type=["jpg", "jpeg", "png", "webp"],
+    accept_multiple_files=True,
+    key=f"uploader_{st.session_state.get('uploader_key', 0)}",
+)
+
+b1, b2, _ = st.columns([1, 1.3, 4])
+start = b1.button("Bắt đầu trích xuất", type="primary", disabled=not files)
+b2.button(
+    "🗑️ Xóa tất cả / Bắt đầu lại",
+    on_click=reset_all,
+    disabled=not (files or "df" in st.session_state),
+)
+
+if files and start:
     rows, problems = [], []
     problem_previews = {}
     bar = st.progress(0.0, text="Đang xử lý...")
