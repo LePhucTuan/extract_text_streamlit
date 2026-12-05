@@ -30,10 +30,16 @@ CENTER_Y = (0.15, 0.75)
 # Mã sản phẩm: "Ms: BB139" -> BB139
 CODE_RE = re.compile(r"\bM\s?S\s*[:;.,]?\s*([A-Z]{1,5}\s?\d{1,6})\b", re.I)
 
-# Size: S5, S6... (số)  |  X, L, 3L, XL, XXL, 3XL, M, S... (chữ)
-_NUM_SIZE = r"S\s*\d{1,2}"
-# Sau chữ X, OCR hay đọc nhầm "L" thành "I", "1", "|" (vd. "XL-1" -> "XI-1") nên cho phép các ký tự này
-_LETTER_SIZE = r"\d{0,2}\s?X{1,4}\s?[SMLI1|]?|\d{0,2}\s?[SML]"
+# Mã sản phẩm KHÔNG có "Ms:" phía trước: M0037, BB132, BPL006 (1-5 chữ + 2-6 số).
+# Chỉ dùng trong vùng góc dưới, vì quét cả ảnh sẽ nhầm với nhãn như "V241", "B331".
+BARE_CODE_RE = re.compile(r"(?<![A-Za-z0-9])([A-Z]{1,5}\d{2,6})(?![A-Za-z0-9])", re.I)
+
+# Size (không phân biệt hoa/thường, vd. "xXl" vẫn được):
+#   - Số: chỉ 4 -> 10, chữ S phía trước là tuỳ chọn ("8" hoặc "S8")
+#   - Chữ: S, M, L | XS, XXS, XXXS (hoặc 2XS, 3XS) | XL, XXL, XXXL (hoặc 2XL, 3XL)  -> tối đa 3XL
+#   - Sau chữ X, OCR hay đọc nhầm "L" thành "I", "1", "|" (vd. "XL-1" -> "XI-1") nên cho phép các ký tự này
+_NUM_SIZE = r"(?:S\s*)?(?:10|[4-9])"
+_LETTER_SIZE = r"(?:[23]\s?X|X{1,3})\s?[SLI1|]|[SML]"
 # Size + dấu "-" + số lượng
 SIZE_QTY_RE = re.compile(
     rf"(?<![A-Za-z0-9])({_NUM_SIZE}|{_LETTER_SIZE})\s*[-–—−_~=]\s*(\d{{1,3}})(?!\d)",
@@ -42,13 +48,12 @@ SIZE_QTY_RE = re.compile(
 
 
 def normalize_size(raw: str) -> str:
-    """S7 -> '7' ; xxl / 3 l -> 'XXL' / '3L'."""
+    """S7 -> '7' ; xxl / 3 xl -> 'XXL' / '3XL' ; XI / X1 (OCR nhầm) -> 'XL'."""
     s = re.sub(r"\s+", "", raw).upper()
     m = re.fullmatch(r"S(\d{1,2})", s)
     if m:
         return m.group(1)
-    # "XI" / "X1" / "X|" / "3XI" -> OCR đọc nhầm L => sửa lại thành "XL" / "3XL"
-    m = re.fullmatch(r"(\d{0,2}X{1,4})[I1|]", s)
+    m = re.fullmatch(r"([23]?X{1,3})[I1|]", s)   # "XI" / "X1" / "X|" -> "XL"
     return m.group(1) + "L" if m else s
 
 
@@ -109,35 +114,55 @@ def in_zone(item, w, h, x_rng=(0.0, 1.0), y_rng=(0.0, 1.0)) -> bool:
 # Mã sản phẩm: ưu tiên góc dưới trái / dưới phải
 # ----------------------------------------------------------------------------
 def find_code(text: str):
+    """Mã có tiền tố "Ms:" (đáng tin nhất)."""
     m = CODE_RE.search(text)
     return re.sub(r"\s+", "", m.group(1)).upper() if m else None
 
 
+def find_bare_code(text: str):
+    """Mã không có tiền tố "Ms:" (chỉ dùng trong vùng góc dưới)."""
+    m = BARE_CODE_RE.search(text)
+    return m.group(1).upper() if m else None
+
+
 def code_from_corners(items, w, h):
-    """Tìm mã trong 2 góc dưới (trái, phải) của ảnh; nếu có nhiều ứng viên lấy dòng thấp nhất."""
+    """
+    Tìm mã trong 2 góc dưới (trái, phải). Ưu tiên mã có "Ms:" trước, nếu không có
+    thì lấy mã trần (vd. M0037); cùng loại thì lấy dòng thấp nhất.
+    """
     cands = []
     for x_rng in ((0.0, CODE_LEFT_X_MAX), (CODE_RIGHT_X_MIN, 1.0)):
         zone = [it for it in items if in_zone(it, w, h, x_rng, (CODE_Y_MIN, 1.0))]
         for box, text in group_lines(zone):
             code = find_code(text)
             if code:
-                cands.append((box[3], code))
-    return max(cands)[1] if cands else None
+                cands.append((1, box[3], code))
+                continue
+            code = find_bare_code(text)
+            if code:
+                cands.append((0, box[3], code))
+    return max(cands)[2] if cands else None
 
 
 def code_from_bottom_crops(img: np.ndarray):
     """Chữ nhỏ -> OCR lại từng góc dưới ở độ phân giải gốc, phóng to 1.5x."""
     h, w = img.shape[:2]
     y0 = int(h * CODE_Y_MIN)
+    prefixed, bare = [], []
     for x0, x1 in ((0, int(w * 0.5)), (int(w * 0.5), w)):
         crop = img[y0:h, x0:x1]
         if crop.size == 0:
             continue
         crop = cv2.resize(crop, None, fx=1.5, fy=1.5, interpolation=cv2.INTER_CUBIC)
-        code = find_code(" ".join(t for _, t in group_lines(run_ocr(crop))))
-        if code:
-            return code
-    return None
+        text = " ".join(t for _, t in group_lines(run_ocr(crop)))
+        c = find_code(text)
+        if c:
+            prefixed.append(c)
+            continue
+        c = find_bare_code(text)
+        if c:
+            bare.append(c)
+    return (prefixed or bare or [None])[0]
 
 
 # ----------------------------------------------------------------------------
